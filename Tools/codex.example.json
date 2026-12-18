@@ -1,0 +1,37 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/bash \"$HOME/Documents/GPTworkspcaes/gptwp2/白璃桌宠/Tools/notify.sh\" working",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/bash \"$HOME/Documents/GPTworkspcaes/gptwp2/白璃桌宠/Tools/notify.sh\" waiting",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/bash \"$HOME/Documents/GPTworkspcaes/gptwp2/白璃桌宠/Tools/notify.sh\" idle",
+            "timeout": 2
+          }
+        ]
+      }
+    ]
+  }
+}

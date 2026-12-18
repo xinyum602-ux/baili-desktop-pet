@@ -1,0 +1,23 @@
+# macOS 和本地开发环境
+.DS_Store
+._*
+.build/
+DerivedData/
+xcuserdata/
+.baili-tests-*/
+.env
+.env.*
+pairing-token
+
+# 本机构建和历史归档
+/*.app/
+/*.zip
+/*.dmg
+/*.dSYM/
+
+# 旧图鉴、修图对照和已经由透明 MOV 替代的步行帧
+/动作图鉴.png
+/姿势图鉴-v*.png
+/立绘校色对比-v*.png
+/托腮小坐-全身版-膝盖修正.png
+/Assets/Walk/

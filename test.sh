@@ -1,0 +1,26 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+app="白璃桌宠.app"
+codesign --verify --strict "$app"
+unzip -tq 白璃桌宠.zip
+work="$(mktemp -d "$PWD/.baili-tests-XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+ditto -x -k 白璃桌宠.zip "$work"
+diff -qr "$app" "$work/$app"
+cmp Assets/full-walk.mov "$work/$app/Contents/Resources/full-walk.mov"
+for image in Assets/Reviewed/*.png; do
+    cmp "$image" "$work/$app/Contents/Resources/${image##*/}"
+done
+for resource in Tools/notify.sh Tools/*.example.json; do
+    cmp "$resource" "$work/$app/Contents/Resources/$resource"
+done
+
+# 独立的测试包和偏好域。只在副本内替换程序，保留实际发布的资源。
+contents="$work/$app/Contents"
+plutil -replace CFBundleIdentifier -string local.baili.desktop-pet.tests "$contents/Info.plist"
+swiftc -swift-version 6 -target arm64-apple-macosx13.0 \
+    -module-cache-path "${TMPDIR:-/tmp}/baili-swift-cache" \
+    Form.swift Interaction.swift WorkServer.swift FlightPath.swift WalkPath.swift PoseTransition.swift Pet.swift SettingsPanel.swift Tests/main.swift -o "$contents/MacOS/Baili"
+codesign --force --sign - "$work/$app"
+"$contents/MacOS/Baili"
