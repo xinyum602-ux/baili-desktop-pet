@@ -81,8 +81,8 @@ enum Pose: String, CaseIterable {
         case .nap: (0.30, mini ? 0.43 : 0.53)
         case .lift: (mini ? 0.49 : 0.48, mini ? 0.79 : 0.87)
         case .hover: (0.54, mini ? 0.83 : 0.84)
-        case .glideLeft: (0.39, mini ? 0.80 : 0.85)
-        case .glideRight: (mini ? 0.69 : 0.61, mini ? 0.82 : 0.85)
+        case .glideLeft: (mini ? 0.395 : 0.39, mini ? 0.844 : 0.85)
+        case .glideRight: (mini ? 0.625 : 0.61, mini ? 0.844 : 0.85)
         }
         return CGPoint(x: point.0, y: point.1)
     }
@@ -99,9 +99,13 @@ enum Pose: String, CaseIterable {
                 if y > (form == .mini ? 0.74 : 0.80) { return .head }
             }
             if self == .hover && x < 0.34 && y < 0.37 { return .tail }
-            if self == .glideRight && form == .mini {
-                // 重绘后的尾巴在左边裙摆上方，避开手掌和翅膀。
-                return x < 0.21 && (0.35...0.52).contains(y) ? .tail : .body
+            if form == .mini && self != .hover {
+                // 尾巴从飘带下方向下弯，尾尖向内卷，避开两侧的手和裙摆。
+                let edge = self == .glideLeft ? 1 - x : x
+                let root = (0.14...0.31).contains(edge) && (0.39...0.455).contains(y)
+                let arc = (0.10...0.23).contains(edge) && (0.32...0.39).contains(y)
+                let tip = (0.12...0.29).contains(edge) && (0.26...0.32).contains(y)
+                return root || arc || tip ? .tail : .body
             }
             if self != .hover && (0.22...0.52).contains(y) &&
                 (self == .glideLeft ? x > 0.74 : x < 0.26) { return .tail }

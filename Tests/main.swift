@@ -139,8 +139,8 @@ for size in [CGSize(width: 124, height: 230), CGSize(width: 324, height: 613),
     }
 }
 for form in Form.allCases {
-    precondition(Pose.glideLeft.region(x: 0.88, y: 0.36, form: form) == .tail)
-    precondition(Pose.glideRight.region(x: 0.11, y: 0.36, form: form) == .tail)
+    precondition(Pose.glideLeft.region(x: 0.84, y: 0.36, form: form) == .tail)
+    precondition(Pose.glideRight.region(x: 0.16, y: 0.36, form: form) == .tail)
     precondition(Pose.hover.region(x: 0.15, y: 0.22, form: form) == .tail)
     precondition(Pose.glideLeft.region(x: 0.91, y: 0.93, form: form) == .body)
     precondition(Pose.glideRight.region(x: 0.62, y: 0.85, form: form) == .head)
@@ -569,8 +569,19 @@ RunLoop.main.run(until: Date(timeIntervalSinceNow: 1.15))
 precondition(view.pose == .tea)
 precondition(Pose.camera.region(x: 0.36, y: 0.75, form: .mini) == .body)
 precondition(Pose.lantern.region(x: 0.9, y: 0.80, form: .full) == .body)
+for pose in [Pose.glideLeft, .glideRight] {
+    let eyes = pose.eyes(in: .mini)
+    precondition(pose.region(x: eyes.x, y: eyes.y, form: .mini) == .head)
+    let hook: CGFloat = pose == .glideLeft ? 0.80 : 0.20
+    let hand: CGFloat = pose == .glideLeft ? 0.73 : 0.27
+    precondition(pose.region(x: hook, y: 0.29, form: .mini) == .tail)
+    precondition(pose.region(x: hook, y: 0.42, form: .mini) == .tail)
+    precondition(pose.region(x: hand, y: 0.56, form: .mini) == .body)
+    precondition(pose.region(x: hand, y: 0.48, form: .mini) == .body)
+}
+precondition(Pose.glideLeft.region(x: 0.72, y: 0.54, form: .mini) == .body)
 precondition(Pose.glideRight.region(x: 0.69, y: 0.82, form: .mini) == .head)
-precondition(Pose.glideRight.region(x: 0.09, y: 0.42, form: .mini) == .tail)
+precondition(Pose.glideRight.region(x: 0.09, y: 0.46, form: .mini) == .body)
 precondition(Pose.glideRight.region(x: 0.29, y: 0.49, form: .mini) == .body)
 precondition(Pose.glideRight.region(x: 0.92, y: 0.74, form: .mini) == .body)
 precondition(Pose.lift.region(x: 0.48, y: 0.87, form: .full) == .head)
