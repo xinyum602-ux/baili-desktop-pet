@@ -579,6 +579,7 @@ final class PetView: NSView {
         let next = rotation.draw(hour: Calendar.current.component(.hour, from: Date()),
                                  roaming: owner?.movementMode == .roam, fraction: Double.random(in: 0..<1))
         show(next, temporary: true)
+        owner?.chat(.pause)
     }
 
     @objc private func blink() {
@@ -614,6 +615,7 @@ final class PetView: NSView {
         let pointer = window.convertPoint(toScreen: event.locationInWindow)
         history = DragHistory()
         history.add(pointer, at: event.timestamp)
+        owner?.beginTouch()
         owner?.interruptWork()
         stoppedMoving = owner?.landHere() ?? false
         pressPoint = window.convertPoint(fromScreen: pointer)
@@ -670,6 +672,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
     private var form = Form.mini
     private var percent = 100
     private var settings: SettingsPanel?
+    private var dialogue = CompanionLines()
     private var pendingTap: (pose: Pose, region: Pose.Region)?
     private(set) var glide: GlidePath?
     private(set) var flight: FlightPath?
@@ -732,6 +735,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
 
     func strokeHead() {
         guard canStroke else { return }
+        beginTouch()
         interruptWork()
         view.rotation.previous = nil
         pendingTap = (view.pose, .head)
@@ -861,7 +865,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
             NSApp.terminate(nil)
             return
         }
-        preferences.register(defaults: ["opacity": 100, "alwaysOnTop": true, "showBubbles": true,
+        preferences.register(defaults: ["easterEggs": true, "opacity": 100, "alwaysOnTop": true, "showBubbles": true,
                                         "physicsEnabled": true, "pace": 1])
         applyWindowOptions()
         view.rotationDelay = SettingsPanel.delay(for: preferences.integer(forKey: "pace"))
@@ -1086,6 +1090,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        dialogue.touch()
         interruptWork()
         pausedAt = CACurrentMediaTime()
         if playingWalk { view.walker?.player?.pause() }
@@ -1127,6 +1132,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
     }
 
     @objc func resetPosition() {
+        beginTouch()
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         let area = screen.visibleFrame
         let width = form.height * CGFloat(percent) / 100 * view.aspectRatio(for: form)
@@ -1203,9 +1209,15 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
         applyWindowOptions()
     }
 
+    @objc func setEggs(_ sender: NSSwitch) {
+        preferences.set(sender.state == .on, forKey: "easterEggs")
+        if sender.state == .off { dismissMessage() }
+    }
+
     @objc func setBubbles(_ sender: NSSwitch) {
         preferences.set(sender.state == .on, forKey: "showBubbles")
         if sender.state == .off { message.orderOut(nil) }
+        settings?.sync(percent: percent, motion: motion)
     }
 
     @objc func setClickThrough(_ sender: NSSwitch?) {
@@ -1477,6 +1489,22 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
         guard menuItem.action == #selector(toggleFlight), !moving else { return true }
         guard motion, let area = panel.screen?.visibleFrame else { return false }
         return FlightPath(frame: panel.frame, area: area) != nil
+    }
+}
+
+// MARK: - 互动彩蛋
+extension PetController {
+    fileprivate func chat(_ moment: CompanionLines.Moment) {
+        guard preferences.bool(forKey: "showBubbles"), preferences.bool(forKey: "easterEggs"),
+              panel.isVisible, !suspended, !message.isVisible || moment != .pause else { return }
+        let hour = Calendar.current.component(.hour, from: Date())
+        if let text = dialogue.pick(moment, hour: hour, now: CACurrentMediaTime(), luck: .random(in: 0..<12)) {
+            say(text, seconds: 3.2)
+        }
+    }
+
+    fileprivate func beginTouch() {
+        dialogue.touch()
     }
 }
 

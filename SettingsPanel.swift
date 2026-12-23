@@ -31,6 +31,7 @@ final class SettingsPanel: NSPanel {
                                                target: nil, action: nil)
     private let movementNote = NSTextField(labelWithString: "")
     private let bubbleSwitch = NSSwitch()
+    let eggSwitch = NSSwitch()
     private let clickSwitch = NSSwitch()
     private let motionNote = NSTextField(labelWithString: "")
     private let paceNote = NSTextField(labelWithString: "")
@@ -38,7 +39,7 @@ final class SettingsPanel: NSPanel {
                                           target: nil, action: nil)
 
     init(owner: PetController) {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 426, height: 585),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 444, height: 598),
                    styleMask: [.titled, .closable], backing: .buffered, defer: false)
         title = "桌宠设置"
         isReleasedWhenClosed = false
@@ -49,7 +50,7 @@ final class SettingsPanel: NSPanel {
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 11
+        stack.spacing = 9
         stack.translatesAutoresizingMaskIntoConstraints = false
         guard let contentView else { return }
         contentView.addSubview(stack)
@@ -139,6 +140,7 @@ final class SettingsPanel: NSPanel {
         options(pace, "自动轮换频率", #selector(PetController.setPace(_:)), note: paceNote)
         options(movement, "自动移动", #selector(PetController.setMovementMode(_:)), note: movementNote)
         toggle(bubbleSwitch, "显示对话气泡", #selector(PetController.setBubbles(_:)))
+        toggle(eggSwitch, "分时问候与互动彩蛋", #selector(PetController.setEggs(_:)))
         divider()
 
         workSwitch.setAccessibilityLabel("工作陪伴")
@@ -189,6 +191,8 @@ final class SettingsPanel: NSPanel {
         bubbleSwitch.state = preferences.bool(forKey: "showBubbles") ? .on : .off
         physicsSwitch.state = preferences.bool(forKey: "physicsEnabled") ? .on : .off
         physicsSwitch.isEnabled = motion
+        eggSwitch.state = preferences.bool(forKey: "easterEggs") ? .on : .off
+        eggSwitch.isEnabled = bubbleSwitch.state == .on
         let index = preferences.integer(forKey: "pace")
         pace.selectedSegment = Self.delays.indices.contains(index) ? index : 1
         pace.toolTip = Self.waitLabel(for: index)

@@ -279,6 +279,18 @@ for invalid in [#"{"status":"other"}"#, #"{"status":"working","note":"x"}"#, #"{
 }
 print("联动白名单、鉴权、分包、超限与非法字段拒绝通过")
 
+var lines = CompanionLines()
+var times = Set<String>()
+lines.touch(at: 0)
+for (i, hour) in [6, 9, 12, 14, 18, 23].enumerated() {
+    let now = Double(i) * 200
+    times.insert(lines.pick(.pause, hour: hour, now: now, luck: 4)!)
+    precondition(lines.pick(.pause, hour: hour, now: now+2, luck: 0) == nil)
+}
+precondition(times.count == 6 && lines.pick(.pause, hour: 23, now: 1300, luck: 7) != nil)
+precondition(lines.pick(.pause, hour: 23, now: 1500, luck: 7) == nil)
+print("分时问候和冷却通过")
+
 let controller = PetController()
 controller.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
 let panel = app.windows.first { $0.contentView is PetView }!
@@ -320,6 +332,7 @@ precondition(SettingsPanel.delay(for: -1) == 1)
 precondition(SettingsPanel.delay(for: 0) > SettingsPanel.delay(for: 2))
 let settings = SettingsPanel(owner: controller)
 settings.sync(percent: 100, motion: true)
+precondition(settings.eggSwitch.state == .on && !settings.eggSwitch.isEnabled)
 let physics = settings.physicsSwitch
 precondition(physics.isEnabled && physics.state == .on)
 @MainActor func setPhysics(_ enabled: Bool) {

@@ -10,7 +10,7 @@ icons="$work/Icon.iconset"
 mkdir -p "$icons" "$contents/MacOS" "$contents/Resources"
 swiftc -swift-version 6 -O -target arm64-apple-macosx13.0 \
     -module-cache-path "${TMPDIR:-/tmp}/baili-swift-cache" \
-    Form.swift Interaction.swift WorkServer.swift FlightPath.swift WalkPath.swift PoseTransition.swift Pet.swift SettingsPanel.swift main.swift -o "$contents/MacOS/Baili"
+    Form.swift Interaction.swift Companion.swift WorkServer.swift FlightPath.swift WalkPath.swift PoseTransition.swift Pet.swift SettingsPanel.swift main.swift -o "$contents/MacOS/Baili"
 swiftc -swift-version 6 -O -module-cache-path "${TMPDIR:-/tmp}/baili-swift-cache" \
     Form.swift Portrait.swift -o "$work/prepare"
 "$work/prepare" "$contents/Resources"
