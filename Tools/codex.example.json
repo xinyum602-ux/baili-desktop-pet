@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/bin/bash \"$HOME/Documents/GPTworkspcaes/gptwp2/白璃桌宠/Tools/notify.sh\" working",
+            "command": "/bin/bash \"/ABSOLUTE/PATH/TO/notify.sh\" thinking",
             "timeout": 2
           }
         ]
@@ -16,7 +16,31 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/bin/bash \"$HOME/Documents/GPTworkspcaes/gptwp2/白璃桌宠/Tools/notify.sh\" waiting",
+            "command": "/bin/bash \"/ABSOLUTE/PATH/TO/notify.sh\" waiting",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/bash \"/ABSOLUTE/PATH/TO/notify.sh\" pre",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/bash \"/ABSOLUTE/PATH/TO/notify.sh\" post",
             "timeout": 2
           }
         ]
@@ -27,7 +51,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/bin/bash \"$HOME/Documents/GPTworkspcaes/gptwp2/白璃桌宠/Tools/notify.sh\" idle",
+            "command": "/bin/bash \"/ABSOLUTE/PATH/TO/notify.sh\" finish",
             "timeout": 2
           }
         ]

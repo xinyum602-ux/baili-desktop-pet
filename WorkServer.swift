@@ -1,19 +1,20 @@
 import Foundation
 import Network
+import Darwin
 
 enum WorkStatus: String, Sendable, CaseIterable {
-    case thinking, working, reading, drawing, waiting, success, error, idle
+    case thinking, working, reading, drawing, coding, testing, waiting, resume, testEnded, success, error, finish, idle
     var terminal: Bool { self == .success || self == .error }
     var pose: Pose? {
         switch self {
         case .thinking: .sit
-        case .working: .laptop
+        case .working, .coding, .testing: .laptop
         case .reading: .read
         case .drawing: .starchart
         case .waiting: .letter
         case .success: .heart
         case .error: .curious
-        case .idle: nil
+        case .idle, .resume, .finish, .testEnded: nil
         }
     }
     var line: String? {
@@ -43,8 +44,9 @@ enum WorkRequest: Equatable {
             fields[key] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
         }
         guard fields["authorization"] == "Bearer " + token else { return .reject(401) }
-        guard fields["transfer-encoding"] == nil,
-              fields["content-type"]?.lowercased().split(separator: ";").first == "application/json",
+        let mediaType = fields["content-type"]?.prefix(while: { $0 != ";" })
+            .trimmingCharacters(in: .whitespaces).lowercased()
+        guard fields["transfer-encoding"] == nil, mediaType == "application/json",
               let raw = fields["content-length"], let length = Int(raw), length > 0 else { return .reject(400) }
         guard length <= 128 else { return .reject(413) }
         let body = data[end.upperBound...]
@@ -60,13 +62,16 @@ enum WorkRequest: Equatable {
 
 @MainActor
 final class WorkServer {
+    enum State { case starting, ready, unavailable, failed, stopped }
+
     private let listener: NWListener
     private let queue = DispatchQueue(label: "local.baili.notify", qos: .utility)
     private var clients: [ObjectIdentifier: NWConnection] = [:]
-    private(set) var ready = false
+    private(set) var state = State.starting
+    var ready: Bool { state == .ready }
+    private var onState: ((State) -> Void)?
     private let token: String
     private let file: URL
-    private var stopped = false
 
     // 正式版与测试副本不共享配对码或端口。
     init() throws {
@@ -83,28 +88,58 @@ final class WorkServer {
         listener = try NWListener(using: parameters)
     }
 
-    func start(state: @escaping @MainActor (Bool) -> Void,
-               receive: @escaping @MainActor (WorkStatus) -> Bool) {
-        listener.stateUpdateHandler = { [weak self] value in
-            Task { @MainActor in
-                guard let self, !self.stopped else { return }
-                switch value {
-                case .ready:
-                    // 拿到端口后才公布本次凭据，启动失败不得覆盖正在使用的凭据。
-                    do {
-                        try Data(self.token.utf8).write(to: self.file, options: .atomic)
-                        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: self.file.path)
-                        self.ready = true
-                        state(true)
-                    } catch {
-                        state(false)
-                    }
-                case .failed, .waiting:
-                    self.ready = false
-                    state(false)
-                default: break
-                }
+    // 先限制已有目录和临时文件的访问权限，再写入凭据并在同一目录原子发布。
+    private func publishToken() throws {
+        let directory = open(file.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard directory >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(directory) }
+        guard fchmod(directory, 0o700) == 0 else { throw CocoaError(.fileWriteNoPermission) }
+
+        let name = ".pairing-" + UUID().uuidString
+        let fd = openat(directory, name, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        do {
+            try handle.write(contentsOf: Data(token.utf8))
+            try handle.close()
+            guard renameat(directory, name, directory, file.lastPathComponent) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
+        } catch {
+            unlinkat(directory, name, 0)
+            throw error
+        }
+    }
+
+    func listenerChanged(_ value: NWListener.State) {
+        guard state != .stopped, state != .failed else { return }
+        let next: State
+        switch value {
+        case .ready:
+            guard !ready else { return }
+            do {
+                // 成功绑定后才公布配对码，不覆盖占用端口的其他实例。
+                try publishToken()
+                next = .ready
+            } catch {
+                next = .failed
+            }
+        case .waiting:
+            next = state == .starting ? .failed : .unavailable
+        case .failed:
+            next = .failed
+        default: return
+        }
+        guard state != next else { return }
+        state = next
+        onState?(next)
+    }
+
+    func start(state: @escaping @MainActor (State) -> Void,
+               receive: @escaping @MainActor (WorkStatus) -> Bool) {
+        onState = state
+        listener.stateUpdateHandler = { [weak self] value in
+            DispatchQueue.main.async { self?.listenerChanged(value) }
         }
         listener.newConnectionHandler = { [weak self] connection in
             Task { @MainActor [connection] in
@@ -152,8 +187,8 @@ final class WorkServer {
     }
 
     func stop() {
-        stopped = true
-        ready = false
+        state = .stopped
+        onState = nil
         if (try? String(contentsOf: file, encoding: .utf8)) == token {
             try? FileManager.default.removeItem(at: file)
         }

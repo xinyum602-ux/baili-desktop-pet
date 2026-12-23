@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import Network
 
 // 由 test.sh 在独立的 macOS 应用副本中运行。
 let domain = "local.baili.desktop-pet.tests"
@@ -22,6 +23,34 @@ defaults.set(false, forKey: "autoFlight")
 precondition(MovementMode.saved(in: defaults) == .off)
 
 let resources = Bundle.main.resourceURL!
+// 校验解包后真正交付给用户的模板，同时约束处理器层级、命令和占位符。
+@MainActor func checkExample(_ name: String, group: String, commands: [String: String]) throws {
+    let data = try Data(contentsOf: resources.appendingPathComponent("Tools/\(name).example.json"))
+    let text = String(decoding: data, as: UTF8.self)
+    for path in ["GPTworkspcaes", "/Users/", "$HOME/Documents/"] { precondition(!text.contains(path)) }
+    let json = try JSONSerialization.jsonObject(with: data) as! [String: [String: [[String: Any]]]]
+    let events = json[group]!
+    precondition(Set(events.keys) == Set(commands.keys))
+    for (event, command) in commands {
+        let entries = events[event]!
+        precondition(entries.count == 1)
+        let tool = event == "PreToolUse" || event == "PostToolUse"
+        if tool { precondition(entries[0]["matcher"] as? String == ".*") }
+        let handlers = name == "codex" || tool ? (entries[0]["hooks"] as! [[String: Any]]) : entries
+        precondition(handlers.count == 1 && handlers[0]["hooks"] == nil)
+        precondition(handlers[0]["type"] as? String == "command" && handlers[0]["timeout"] as? Int == 2)
+        precondition(handlers[0]["command"] as? String == "/bin/bash \"/ABSOLUTE/PATH/TO/notify.sh\" " + command)
+    }
+}
+try checkExample("antigravity", group: "baili", commands: [
+    "PreInvocation": "working --antigravity", "Stop": "finish --antigravity",
+    "PreToolUse": "pre --antigravity", "PostToolUse": "post --antigravity"
+])
+try checkExample("codex", group: "hooks", commands: [
+    "UserPromptSubmit": "thinking", "PermissionRequest": "waiting", "Stop": "finish",
+    "PreToolUse": "pre", "PostToolUse": "post"
+])
+print("打包后的 Codex、Antigravity 事件结构和脚本路径通过")
 let rotation = Set(Pose.allCases).subtracting([.idle, .blink, .lift, .sleep, .nap])
 precondition(Set(Pose.automatic) == rotation && Pose.automatic.count == rotation.count)
 let encounters: [Pose] = [.cake, .starchart, .hatch, .letter, .potion, .butterfly]
@@ -263,8 +292,14 @@ for _ in Form.allCases {
 }
 print("六个时段、上下文权重、跨午夜、完整 26/23 项轮换与跨轮去重通过")
 
-func request(_ body: String, key: String = "test", path: String = "/notify") -> Data {
-    Data("POST \(path) HTTP/1.1\r\nAuthorization: Bearer \(key)\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)".utf8)
+func request(_ body: String, key: String = "test", path: String = "/notify", type: String = "application/json") -> Data {
+    Data("POST \(path) HTTP/1.1\r\nAuthorization: Bearer \(key)\r\nContent-Type: \(type)\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)".utf8)
+}
+for type in ["application/json; charset=utf-8", "application/json ; charset=utf-8", "Application/JSON\t; charset=UTF-8"] {
+    precondition(WorkRequest.parse(request(#"{"status":"working"}"#, type: type), token: "test") == .event(.working))
+}
+for type in ["text/plain", ";application/json", "application/jsonp"] {
+    precondition(WorkRequest.parse(request(#"{"status":"working"}"#, type: type), token: "test") == .reject(400))
 }
 for event in WorkStatus.allCases {
     let message = request("{\"status\":\"\(event.rawValue)\"}")
@@ -352,6 +387,8 @@ content.layoutSubtreeIfNeeded()
 }
 checkLayout(content)
 for note in ["正在启动本机联动…", "启动失败，请检查端口 17341 和配对文件。", "仅监听本机 127.0.0.1 端口 17341。",
+             "已递信，关闭设置后可接收任务状态。", "本机联动暂时不可用，等待恢复…",
+             "请在白璃可见、清醒且动画开启时预览。",
              "请在白璃清醒、未固定且空闲时测试。", "无法启动，请检查本机配对文件的读写权限。"] {
     settings.showWork(enabled: true, available: true, note: note)
     content.layoutSubtreeIfNeeded()
@@ -1083,6 +1120,22 @@ if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
     }
     precondition(moved && blinked && controller.flight == nil && panel.frame.origin == start && view.pose == .idle)
     print("实时飞行计时、空中眨眼及返航通过")
+    placeCenter()
+    view.rest()
+    settings.sync(percent: 100, motion: true)
+    for (title, pose) in [("专注编程", Pose.laptop), ("运行测试", .laptop), ("等待确认", .letter),
+                          ("报错冒汗", .curious), ("成功撒星", .heart)] {
+        let sample = settings.preview.item(withTitle: title)!
+        precondition(app.sendAction(sample.action!, to: sample.target, from: sample))
+        precondition(view.pose == pose && controller.workServer == nil && !defaults.bool(forKey: "workEnabled"))
+        if pose != .letter {
+            let layers = view.layer!.sublayers!.flatMap { $0.sublayers ?? [] }
+            precondition(layers.contains { $0.name == "companionEffect" })
+        }
+    }
+    controller.interruptWork()
+    precondition(view.pose == .idle)
+    print("五项离线效果预览与特效图层通过，没有启动联动服务")
     let serverToggle = NSSwitch()
     @MainActor func setServer(_ enabled: Bool) {
         serverToggle.state = enabled ? .on : .off
@@ -1112,14 +1165,24 @@ if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
         return code
     }
     precondition(send("working", key: "none") == -1)
+    let pairing = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent(domain + "/pairing-token")
+    let directory = pairing.deletingLastPathComponent()
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    precondition(!FileManager.default.fileExists(atPath: pairing.path))
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
     let occupied = try WorkServer()
     occupied.start { _ in } receive: { _ in false }
     waitForMotion(0.45)
     precondition(occupied.ready)
+    let previousToken = try Data(contentsOf: pairing)
+    let mode = try FileManager.default.attributesOfItem(atPath: directory.path)[.posixPermissions] as? NSNumber
+    precondition(mode?.intValue == 0o700)
     serverToggle.state = .on
     controller.setWork(serverToggle)
     waitForMotion(0.55)
     precondition(controller.workServer == nil && !defaults.bool(forKey: "workEnabled") && panel.isVisible)
+    precondition((try? Data(contentsOf: pairing)) == previousToken)
     view.show(.tea)
     precondition(view.pose == .tea)
     view.rest()
@@ -1127,50 +1190,121 @@ if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
     waitForMotion(0.2)
     print("端口占用时停用联动，离线操作不受影响")
     setServer(true)
-    let script = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Tools/notify.sh")
+    let script = resources.appendingPathComponent("Tools/notify.sh")
     // 测试副本使用独立凭据与端口，不与用户的桌宠通信。
     let adapter = try String(contentsOf: script, encoding: .utf8)
         .replacingOccurrences(of: "local.baili.desktop-pet/", with: domain + "/")
         .replacingOccurrences(of: ":17341/", with: ":17342/")
-    @MainActor func push(_ value: String) throws {
+    @MainActor func push(_ value: String, antigravity: Bool = false, expected: String = "", input: String? = nil) throws {
         let client = Process()
         client.executableURL = URL(fileURLWithPath: "/bin/bash")
-        client.arguments = ["-c", adapter, "notify", value]
-        client.standardInput = FileHandle.nullDevice
+        client.arguments = ["-c", adapter, script.path, value] + (antigravity ? ["--antigravity"] : [])
+        let output = Pipe()
+        client.standardOutput = output
+        let pipe = Pipe()
+        client.standardInput = pipe
         try client.run()
+        if let input { try pipe.fileHandleForWriting.write(contentsOf: Data(input.utf8)) }
+        try pipe.fileHandleForWriting.close()
         let timeout = CACurrentMediaTime() + 2
         while client.isRunning && CACurrentMediaTime() < timeout { waitForMotion(0.02) }
         precondition(!client.isRunning && client.terminationStatus == 0)
+        let reply = output.fileHandleForReading.readDataToEndOfFile()
+        precondition(String(decoding: reply, as: UTF8.self) == expected)
     }
+    try push("pre", input: #"{"tool_name":"apply_patch","tool_input":{"command":"sample code"}}"#)
+    precondition(controller.workStatus == .coding && view.pose == .laptop)
+    try push("pre", antigravity: true, expected: "{}\n", input: #"{"toolCall":{"name":"read_file"}}"#)
+    precondition(controller.workStatus == .reading && view.pose == .read)
+    try push("pre", input: #"{"tool_name":"Bash","tool_input":{"command":"swift test"}}"#)
+    precondition(controller.workStatus == .testing)
+    try push("post", input: #"{"tool_name":"Bash","tool_input":{"command":"swift test"},"tool_response":{"exit_code":1}}"#)
+    precondition(controller.workStatus == .error && view.pose == .curious)
+    try push("idle")
+    try push("pre", antigravity: true, expected: "{}\n", input: #"{"toolCall":{"name":"run_command","args":{"CommandLine":"npm test"}}}"#)
+    precondition(controller.workStatus == .testing)
+    try push("post", antigravity: true, expected: "{}\n", input: #"{"toolCall":{"name":"run_command","args":{"command":"npm test"}},"result":"tests passed"}"#)
+    precondition(controller.workStatus == .working)
+    try push("post", input: #"{"tool_name":"Bash","tool_input":{"command":"pytest -q"},"tool_response":{"exit_code":0}}"#)
+    precondition(controller.workStatus == .success && view.pose == .heart)
+    try push("finish", expected: "{}\n")
+    precondition(controller.workStatus == .success)
+    try push("idle")
+    try push("post", input: #"{"tool_name":"Bash","tool_input":{"command":"swift test && cat output"},"tool_response":{"exit_code":0}}"#)
+    precondition(controller.workStatus == nil)
+    print("打包解析器、脚本与测试端口串联通过，未知结果或复合命令不触发成功")
     try push("working")
     precondition(controller.workStatus == .working && view.pose == .laptop)
     try push("waiting")
     precondition(controller.workStatus == .waiting && view.pose == .letter)
+    try push("resume")
+    precondition(controller.workStatus == .working && view.pose == .laptop)
     try push("idle")
     precondition(controller.workStatus == nil && view.pose == .idle)
+    try push("working", antigravity: true, expected: "{}\n")
+    precondition(view.pose == .laptop)
+    try push("idle", antigravity: true, expected: "{\"decision\":\"stop\"}\n")
+    precondition(view.pose == .idle)
     controller.testWork()
     precondition(view.pose == .letter)
     controller.interruptWork()
     print("本机推送脚本、递信预览与恢复通过")
 
-    let pairing = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent(domain + "/pairing-token")
     let attributes = try FileManager.default.attributesOfItem(atPath: pairing.path)
     precondition((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
     let firstToken = try String(contentsOf: pairing, encoding: .utf8)
+    let server = controller.workServer!
+    for _ in 0..<2 {
+        server.listenerChanged(.waiting(.posix(.ENETDOWN)))
+        precondition(server.state == .unavailable && controller.workServer === server)
+        precondition(defaults.bool(forKey: "workEnabled") && !controller.receiveWork(.working))
+    }
+    server.listenerChanged(.ready)
+    precondition(server.ready && defaults.bool(forKey: "workEnabled"))
+    precondition((try? String(contentsOf: pairing, encoding: .utf8)) == firstToken)
+    print("已有目录权限收紧、端口冲突保护、模拟监听中断及恢复通过")
     let workAnchor = defaults.string(forKey: "anchor")
+    precondition(send("thinking") == 200 && view.pose == .sit)
+    precondition(send("coding") == 200 && view.pose == .laptop)
+    precondition(send("waiting") == 200 && send("resume") == 200 && controller.workStatus == .coding)
+    precondition(send("testing") == 200 && controller.workStatus == .testing)
+    controller.workBreak()
+    precondition(view.pose == .tea || view.pose == .stretch)
+    controller.resumeActivity()
+    precondition(view.pose == .laptop)
+    precondition(send("testEnded") == 200 && controller.workStatus == .working)
+    precondition(send("error") == 200 && view.pose == .curious)
+    precondition(send("finish") == 200 && view.pose == .curious)
+    precondition(send("idle") == 200 && view.pose == .idle)
+    precondition(send("success") == 200 && view.pose == .heart)
+    precondition(send("finish") == 200 && view.pose == .heart)
+    precondition(send("idle") == 200 && controller.workStatus == nil)
+    print("写代码、等待恢复、测试状态、长任务休息与结束保护通过")
     precondition(send("working", key: "wrong") == 401 && send("bogus") == 400)
     precondition(send(String(repeating: "a", count: 155)) == 413 && view.pose == .idle)
+    precondition(send("resume") == 202 && view.pose == .idle)
+    for status in [WorkStatus.working, .thinking, .reading, .drawing] {
+        precondition(send("working") == 200 && view.pose == .laptop)
+        precondition(send("waiting") == 200 && view.pose == .letter)
+        precondition(send(status.rawValue) == 200 && view.pose == status.pose && controller.workStatus == status)
+        precondition(send("idle") == 200 && view.pose == .idle)
+    }
+    precondition(send("waiting") == 200 && view.pose == .letter)
+    controller.interruptWork()
+    precondition(send("resume") == 202 && controller.workStatus == nil && view.pose == .idle)
+    print("HTTP 等待后恢复四种工作姿势、用户打断后不重启通过")
     precondition(send("working") == 200 && view.pose == .laptop)
     waitForMotion(0.8)
     precondition(send("working") == 200 && view.layer!.sublayers!.count == 2)
     precondition(send("drawing") == 202 && view.pose == .laptop)
     precondition(send("waiting") == 200 && view.pose == .letter)
     precondition(send("success") == 200 && view.pose == .heart)
+    precondition(send("working") == 202 && send("waiting") == 202 && view.pose == .heart)
     waitForMotion(2.8)
     precondition(view.pose == .idle && controller.workStatus == nil)
     precondition(send("reading") == 200 && view.pose == .read)
     precondition(send("error") == 200 && view.pose == .curious)
+    precondition(send("resume") == 202 && view.pose == .curious)
     precondition(send("idle") == 200 && view.pose == .idle)
     precondition(send("drawing") == 200 && view.pose == .starchart)
     controller.menuWillOpen(menu)
@@ -1237,6 +1371,11 @@ if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
     precondition(!FileManager.default.fileExists(atPath: pairing.path))
     setServer(true)
     precondition(send("working", key: firstToken) == 401 && view.pose == .idle)
+    controller.workServer?.listenerChanged(.failed(.posix(.EIO)))
+    precondition(controller.workServer == nil && !defaults.bool(forKey: "workEnabled"))
+    precondition(!FileManager.default.fileExists(atPath: pairing.path))
+    server.listenerChanged(.ready)
+    precondition(!server.ready && !FileManager.default.fileExists(atPath: pairing.path))
     setServer(false)
     precondition(!FileManager.default.fileExists(atPath: pairing.path))
     print("本机 HTTP 全状态、错误请求、用户打断、暂停与恢复、醒来和关闭监听通过")

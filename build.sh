@@ -18,7 +18,10 @@ cp Info.plist "$contents/"
 cp -X Assets/halo.png "$contents/Resources/"
 cp -X Assets/full-walk.mov "$contents/Resources/"
 mkdir -p "$contents/Resources/Tools"
-cp -X Tools/notify.sh Tools/*.example.json "$contents/Resources/Tools/"
+swiftc -swift-version 6 -O -target arm64-apple-macosx13.0 \
+    -module-cache-path "${TMPDIR:-/tmp}/baili-swift-cache" Tools/AgentHook.swift -o "$contents/MacOS/LunelleHook"
+codesign --force --sign - "$contents/MacOS/LunelleHook"
+cp -X Tools/notify.sh Tools/run-task.sh Tools/*.example.json "$contents/Resources/Tools/"
 for size in 16 32 128 256 512; do
     sips -z "$size" "$size" Assets/Icon.png --out "$icons/icon_${size}x${size}.png" >/dev/null
     retina=$((size * 2))

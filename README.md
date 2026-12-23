@@ -88,36 +88,41 @@ open "白璃桌宠.app"
 
 ## 工作陪伴
 
-默认关闭。打开「桌宠设置…」→「工作陪伴」后，只监听本机 `127.0.0.1:17341`。点「测试递信」可在设置内预览。检查客户端推送前，请把白璃切到自动轮换、启用动画、退出睡眠并关闭设置。端口被占用时，联动会关闭并提示，其他功能不受影响。关闭开关立即停止监听并结束本次联动。
+**先看效果**　打开「桌宠设置…」→「工作陪伴」右侧的「预览」，可选专注编程、运行测试、等待确认、报错冒汗和成功撒星。预览持续约 3 秒，无需开启联动。请让白璃保持可见、清醒，启用动画。
 
-在项目目录运行以下任一命令可从本机发出真实 HTTP 请求。白璃忙碌时会跳过这一条。
+**接收本机事件**　工作陪伴默认关闭。打开后，只监听本机 `127.0.0.1:17341`。启用动画、选「自动轮换」、退出睡眠并关闭设置，让白璃回到待机。端口被占用时会显示提示，成功启动后若监听暂时中断，会保留开关等待恢复。关闭开关后立即停止监听并结束联动。
+
+要让白璃跟随一次 Swift 测试，请在有 Package.swift 的项目中用白璃的脚本启动任务。以下命令假设应用已放入「应用程序」文件夹。
 
 ```bash
-bash Tools/notify.sh working
-bash Tools/notify.sh waiting
-bash Tools/notify.sh success
+bash "/Applications/白璃桌宠.app/Contents/Resources/Tools/run-task.sh" swift test
 ```
 
-| 状态 | 姿势 |
+也可以在本仓库运行 `bash Tools/run-task.sh bash test.sh`。脚本先通知白璃正在测试，再执行参数中的命令，保留原始输出和退出码。退出码为 0 时撒星，其他退出码触发冒汗。如果只想发送单条状态，可以在本仓库执行 `bash Tools/notify.sh coding` 或 `bash Tools/notify.sh idle`。
+
+| 状态 | 表现 |
 | --- | --- |
-| `thinking` / `working` | 托腮小坐 / 陪你办公 |
+| `thinking` / `working` / `coding` | 托腮小坐 / 陪你办公，办公和编程时亮起键盘灯 |
+| `testing` / `testEnded` | 显示测试进度动效 / 结果未知，恢复办公 |
 | `reading` / `drawing` | 读星月书 / 手绘星图 |
-| `waiting` | 给你的信，可显示确认提示 |
-| `success` / `error` | 眨眼比心 / 好奇歪头，约 2.6 秒后结束 |
-| `idle` | 只清除联动产生的姿势 |
+| `waiting` / `resume` | 递信等待确认 / 仅从等待状态恢复之前的工作 |
+| `success` / `error` | 比心撒星 / 歪头冒汗，约 2.6 秒后结束 |
+| `finish` / `idle` | 结束本轮，允许结果播完 / 立即清除联动姿势 |
 
-一次跟随一个任务，请只配对一个活跃事件来源。相同状态不重播。等待、成功、失败可以接替工作中的姿势。按下白璃、打开菜单或隐藏时立即交还控制。正在点播、按住拖动、移动、固定、睡眠、隐藏、关闭动画或设置打开时，外部提示会跳过，之后不补播。没有收到结束事件的工作姿势在 120 秒后释放。关闭对话气泡仍可看到动作。
-
-客户端只需向 `POST /notify` 发送 `Content-Type: application/json`、`Authorization: Bearer <配对码>` 和单字段 JSON，例如 `{"status":"waiting"}`。请求体上限 128 字节，整条请求上限 4096 字节。HTTP 200 表示已处理，202 表示本次跳过。每次开始监听都会生成新配对码。关闭联动或正常退出时会移除本次凭据。配对码保存在 `~/Library/Application Support/local.baili.desktop-pet/pairing-token`，文件权限 0600。请只授予可信的本机工具。白璃不读取聊天、项目文件或屏幕内容。随包脚本忽略客户端传来的标准输入，仅发送命令行中指定的状态。
+白璃一次跟随一个任务。请只配对一个活跃来源。并行工具调用可能覆盖彼此的状态。连续办公、编程或测试约 65 秒后，她会喝茶或伸懒腰，约 3.5 秒后继续。没有结束事件时，当前工作姿势最多保持 120 秒。按下角色、打开菜单或隐藏会中断联动。点播、拖动、移动、固定姿势、睡眠、隐藏、关闭动画或设置打开时，会跳过外部提示。关闭气泡仍可看到动作。
 
 ### 客户端示例
 
-已验证本机脚本和桌宠端，**真实客户端任务尚未验证**。使用示例前请将各条命令中的脚本路径换成本机 `Tools/notify.sh` 的绝对路径。单独拿到 ZIP 时可在应用包内的 `Contents/Resources/Tools` 找到脚本和示例。启用前请检查命令、合并已有配置，并在客户端按要求授权。
+先把示例中所有 `/ABSOLUTE/PATH/TO/notify.sh` 替换为本机脚本的绝对路径。可用 `/Applications/白璃桌宠.app/Contents/Resources/Tools/notify.sh`，或使用已构建的本仓库内的 `Tools/notify.sh`。请保留配套的应用和解析器。检查命令后合并配置，并在客户端按要求授权。升级白璃不会改写客户端配置。
 
-- [Codex 配置示例](Tools/codex.example.json) 可合并到受信任项目的 `.codex/hooks.json`。提交请求时发送 working，请求授权时发送 waiting，回合结束时发送 idle。用 `/hooks` 检查和信任配置。见 [Codex 官方 Hooks 说明](https://developers.openai.com/codex/hooks/)。
-- [Antigravity 配置示例](Tools/antigravity.example.json) 可合并到受信任项目的 `.agents/hooks.json`。模型调用前发送 working，停止时发送 idle。见 [Antigravity 官方 Hooks 说明](https://antigravity.google/docs/hooks/)。
+- [Codex 示例](Tools/codex.example.json) 可合并到受信任项目的 `.codex/hooks.json`。提交请求时小坐，权限请求时递信，按工具事件调整动作，回合结束时收尾。可用 `/hooks` 检查变更。见 [Codex Hooks](https://developers.openai.com/codex/hooks/)。
+- [Antigravity 示例](Tools/antigravity.example.json) 可合并到受信任项目的 `.agents/hooks.json`。调用前进入办公，按工具事件调整动作，停止时收尾。请保留 `--antigravity` 以返回该客户端需要的 JSON。见 [Antigravity Hooks](https://antigravity.google/docs/hooks/)。
 
-停止事件只表示本轮结束。需要展示成功、失败、阅读或绘图时，由知道真实结果的本机工具显式发出对应状态。
+`pre` 与 `post` 模式会把客户端事件交给本机的 `LunelleHook`，解析工具名、命令和结构化结果。支持文件读写工具和常见简单测试命令，如 `swift test`、`pytest`、`npm test`。只对能识别的测试使用明确退出码或错误字段。普通文本、复合命令和 Stop 事件都不会被当成测试成功。客户端未提供退出码时，可以使用上面的 `run-task.sh` 获得确定的结果。解析器最多接收 1 MiB，不执行事件内的命令，不保存或转发聊天、源码和原始日志。
+
+### 本地接口
+
+向 `POST /notify` 发送 `Content-Type: application/json`、`Authorization: Bearer <配对码>` 和单字段 JSON，例如 `{"status":"waiting"}`。请求体上限 128 字节，整条请求上限 4096 字节。HTTP 200 表示已处理，202 表示本次跳过。每次开始监听都会生成新配对码。关闭联动或正常退出时会移除本次凭据。配对码保存在 `~/Library/Application Support/local.baili.desktop-pet/pairing-token`，文件权限 0600。请只授予可信的本机工具。脚本只将预定义状态发送给桌宠。
 
 ## 动作衔接
 

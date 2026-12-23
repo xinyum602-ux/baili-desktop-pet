@@ -313,7 +313,18 @@ final class PetView: NSView {
         return walker
     }
 
+    func effect(_ effect: CompanionEffect) {
+        guard motion else { return }
+        clearEffect()
+        effect.add(to: sprite, eyes: pose.eyes(in: form), form: form)
+    }
+
+    private func clearEffect() {
+        sprite.sublayers?.filter { $0.name == "companionEffect" }.forEach { $0.removeFromSuperlayer() }
+    }
+
     private func stopPose() {
+        clearEffect()
         stroke.cancel()
         clearAccents()
         NSObject.cancelPreviousPerformRequests(withTarget: self)
@@ -764,6 +775,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
 
     private(set) var workServer: WorkServer?
     private(set) var workStatus: WorkStatus?
+    private var workBeforeWait: WorkStatus?
     private var workNote = "仅接收已配对的本机工具发来的状态。"
     private(set) var lastLine: String?
 
@@ -778,13 +790,17 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
                 let server = try WorkServer()
                 workServer = server
                 workNote = "正在启动本机联动…"
-                server.start { [weak self, weak server] ready in
+                server.start { [weak self, weak server] state in
                     guard let self, let server, self.workServer === server else { return }
-                    if ready {
+                    switch state {
+                    case .ready:
                         self.workNote = "仅监听本机 127.0.0.1 端口 17341。"
-                    } else {
+                    case .unavailable:
+                        self.workNote = "本机联动暂时不可用，等待恢复…"
+                    case .failed:
                         self.configureWork(false)
                         self.workNote = "启动失败，请检查端口 17341 和配对文件。"
+                    case .starting, .stopped: return
                     }
                     self.syncWork()
                 } receive: { [weak self, weak server] event in
@@ -808,47 +824,105 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
         sender.state = workServer == nil ? .off : .on
     }
 
-    @objc func testWork() {
-        guard workServer?.ready == true else { return }
-        workNote = receiveWork(.waiting, preview: true) ? "已递信，关闭设置后可接收任务状态。" :
-            "请在白璃清醒、未固定且空闲时测试。"
-        syncWork()
+    @objc func previewEffect(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String, let event = WorkStatus(rawValue: name) else { return }
+        preview(event)
+    }
+
+    @objc func testWork() { preview(.waiting) }
+
+    private func preview(_ event: WorkStatus) {
+        interruptWork()
+        if receiveWork(event, preview: true) {
+            syncWork()
+        } else {
+            settings?.showWork(enabled: workServer != nil, available: workServer?.ready == true,
+                               note: "请在白璃可见、清醒且动画开启时预览。")
+        }
     }
 
     @discardableResult
-    func receiveWork(_ event: WorkStatus, preview: Bool = false) -> Bool {
-        guard workServer?.ready == true else { return false }
+    func receiveWork(_ incoming: WorkStatus, preview: Bool = false) -> Bool {
+        guard preview || workServer?.ready == true else { return false }
+        // 工具结束不一定对应授权。只在递信等待中恢复，不能重启用户已经打断的任务。
+        guard incoming != .resume || workStatus == .waiting else { return false }
+        if incoming == .testEnded && workStatus != .testing && workStatus != .waiting { return false }
+        if incoming == .finish && workStatus?.terminal == true { return true }
+        let event: WorkStatus
+        switch incoming {
+        case .resume: event = workBeforeWait ?? .working
+        case .testEnded: event = .working
+        case .finish: event = .idle
+        default: event = incoming
+        }
         if event == .idle {
             interruptWork()
             return true
         }
-        guard motion, panel.isVisible, !view.pressed, !moving, view.pinned == nil, !view.pose.sleeping,
-              pausedAt == nil, pendingTap == nil, (preview || settings?.isVisible != true),
-              view.pose == .idle || workStatus != nil else { return false }
+        guard motion, panel.isVisible, !view.pressed, !moving, !view.pose.sleeping,
+              pausedAt == nil, pendingTap == nil,
+              preview || (settings?.isVisible != true && view.pinned == nil && (view.pose == .idle || workStatus != nil))
+        else { return false }
         if let current = workStatus {
             if current == event { return true }
-            guard !current.terminal, event.terminal || event == .waiting else { return false }
+            let activity: [WorkStatus] = [.thinking, .working, .reading, .coding, .testing]
+            guard !current.terminal, current == .waiting || event.terminal || event == .waiting ||
+                    (activity.contains(current) && activity.contains(event)) else { return false }
         }
         guard let pose = event.pose else { return false }
         view.rotation.previous = nil
         dismissMessage()
+        workBeforeWait = event == .waiting ? workStatus : nil
         workStatus = event
-        view.show(pose)
-        if event == .success { view.sparkle(heart: true) }
-        if let line = event.line { say(line, seconds: 2.5) }
-        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(interruptWork), object: nil)
+        showActivity(event, pose: pose)
+        if !preview && event == .success { chat(.success) }
+        if !preview && event == .error && preferences.bool(forKey: "easterEggs") { chat(.error) }
+        else if let line = event.line { say(line, seconds: 2.5) }
+        cancelWorkTimers()
+        if !preview && [.working, .coding, .testing].contains(event) {
+            perform(#selector(workBreak), with: nil, afterDelay: 65)
+        }
         perform(#selector(interruptWork), with: nil, afterDelay: preview ? 3 : (event.terminal ? pose.duration : 120))
         return true
     }
 
+    private func showActivity(_ event: WorkStatus, pose: Pose) {
+        view.show(pose)
+        switch event {
+        case .working, .coding: view.effect(.keyboard)
+        case .testing: view.effect(.tests)
+        case .error: view.effect(.sweat)
+        case .success: view.effect(.stars)
+        default: break
+        }
+    }
+
+    private func cancelWorkTimers() {
+        for selector in [#selector(workBreak), #selector(resumeActivity), #selector(interruptWork)] {
+            NSObject.cancelPreviousPerformRequests(withTarget: self, selector: selector, object: nil)
+        }
+    }
+
+    @objc func workBreak() {
+        guard let workStatus, [.working, .coding, .testing].contains(workStatus), !interactionActive else { return }
+        view.show(Bool.random() ? .tea : .stretch)
+        chat(.breakTime)
+        perform(#selector(resumeActivity), with: nil, afterDelay: 3.5)
+    }
+
+    @objc func resumeActivity() {
+        guard let workStatus, let pose = workStatus.pose else { return }
+        showActivity(workStatus, pose: pose)
+    }
+
     @objc func interruptWork() {
         guard workStatus != nil else { return }
-        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(interruptWork), object: nil)
+        cancelWorkTimers()
+        workBeforeWait = nil
         workStatus = nil
         dismissMessage()
         view.rest()
     }
-
 
     func applicationWillTerminate(_ notification: Notification) {
         workServer?.stop()
@@ -882,7 +956,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
         message.ignoresMouseEvents = true
         message.hasShadow = true
         status.button?.image = NSImage(systemSymbolName: "moon.stars.fill", accessibilityDescription: "白璃桌宠")
-        status.button?.toolTip = "白璃桌宠"
+        status.button?.toolTip = "白璃桌宠 · Lunelle"
         controls.delegate = self
         status.menu = controls
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(refreshMotion),

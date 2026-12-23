@@ -2,10 +2,30 @@
   "baili": {
     "PreInvocation": [
       {
+        "type": "command",
+        "command": "/bin/bash \"/ABSOLUTE/PATH/TO/notify.sh\" working --antigravity",
+        "timeout": 2
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": ".*",
         "hooks": [
           {
             "type": "command",
-            "command": "/bin/bash \"$HOME/Documents/GPTworkspcaes/gptwp2/白璃桌宠/Tools/notify.sh\" working",
+            "command": "/bin/bash \"/ABSOLUTE/PATH/TO/notify.sh\" pre --antigravity",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/bash \"/ABSOLUTE/PATH/TO/notify.sh\" post --antigravity",
             "timeout": 2
           }
         ]
@@ -13,13 +33,9 @@
     ],
     "Stop": [
       {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/bin/bash \"$HOME/Documents/GPTworkspcaes/gptwp2/白璃桌宠/Tools/notify.sh\" idle",
-            "timeout": 2
-          }
-        ]
+        "type": "command",
+        "command": "/bin/bash \"/ABSOLUTE/PATH/TO/notify.sh\" finish --antigravity",
+        "timeout": 2
       }
     ]
   }

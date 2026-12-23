@@ -18,7 +18,7 @@ final class SettingsPanel: NSPanel {
 
     private let workSwitch = NSSwitch()
     private let workNote = NSTextField(labelWithString: "仅接收已配对的本机工具发来的状态。")
-    private let test = NSButton(title: "测试递信", target: nil, action: nil)
+    let preview = NSPopUpButton(frame: .zero, pullsDown: true)
 
     private let zoom = NSSegmentedControl(labels: sizes.map { "\($0)%" }, trackingMode: .selectOne,
                                           target: nil, action: nil)
@@ -146,16 +146,26 @@ final class SettingsPanel: NSPanel {
         workSwitch.setAccessibilityLabel("工作陪伴")
         workSwitch.target = owner
         workSwitch.action = #selector(PetController.setWork(_:))
-        test.target = owner
-        test.action = #selector(PetController.testWork)
-        test.isEnabled = false
+        preview.addItem(withTitle: "预览")
+        preview.setAccessibilityLabel("预览工作陪伴效果")
+        preview.toolTip = "仅播放本地效果，无需开启联动。"
+        let samples: [(String, WorkStatus)] = [("专注编程", .coding), ("运行测试", .testing),
+                                              ("等待确认", .waiting), ("报错冒汗", .error), ("成功撒星", .success)]
+        for (title, status) in samples {
+            preview.addItem(withTitle: title)
+            let entry = preview.lastItem!
+            entry.representedObject = status.rawValue
+            entry.target = owner
+            entry.action = #selector(PetController.previewEffect(_:))
+        }
+        preview.widthAnchor.constraint(equalToConstant: 78).isActive = true
         workNote.font = .systemFont(ofSize: 11)
         workNote.textColor = .secondaryLabelColor
         let workLabels = NSStackView(views: [NSTextField(labelWithString: "工作陪伴"), workNote])
         workLabels.orientation = .vertical
         workLabels.alignment = .leading
         workLabels.spacing = 3
-        row([workLabels, NSView(), test, workSwitch])
+        row([workLabels, NSView(), preview, workSwitch])
         divider()
 
         let reset = NSButton(title: "回到右下角", target: owner, action: #selector(PetController.resetPosition))
@@ -173,7 +183,7 @@ final class SettingsPanel: NSPanel {
 
     func showWork(enabled: Bool, available: Bool, note: String) {
         workSwitch.state = enabled ? .on : .off
-        test.isEnabled = available
+        workSwitch.toolTip = available ? "联动已就绪" : note
         workNote.stringValue = note
     }
 
@@ -191,6 +201,7 @@ final class SettingsPanel: NSPanel {
         bubbleSwitch.state = preferences.bool(forKey: "showBubbles") ? .on : .off
         physicsSwitch.state = preferences.bool(forKey: "physicsEnabled") ? .on : .off
         physicsSwitch.isEnabled = motion
+        preview.isEnabled = motion
         eggSwitch.state = preferences.bool(forKey: "easterEggs") ? .on : .off
         eggSwitch.isEnabled = bubbleSwitch.state == .on
         let index = preferences.integer(forKey: "pace")
