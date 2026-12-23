@@ -630,6 +630,13 @@ if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
     precondition(panel.ignoresMouseEvents)
     view.routePointer(at: hitPoint())
     precondition(!panel.ignoresMouseEvents)
+    precondition(PetView.pointerEvents.isSuperset(of: [.mouseMoved, .leftMouseDragged, .rightMouseDragged,
+                                                       .otherMouseDragged, .leftMouseUp, .rightMouseUp, .otherMouseUp]))
+    view.routePointer(at: CGPoint(x: 1, y: 1))
+    controller.setSuspended(.display, true)
+    precondition(!panel.ignoresMouseEvents && !panel.isVisible)
+    controller.setSuspended(.display, false)
+    precondition(panel.isVisible)
     print("四档边角气泡、同类台词去重和空白处窗口让出与恢复通过")
 
     @MainActor func fling(_ dx: CGFloat, expectLean: Bool? = nil) {
@@ -870,6 +877,14 @@ if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
     action("在此停下")
     precondition(controller.walk == nil && panel.frame.midX == stop && panel.frame.width == parked.width)
     precondition(lastVideo.player?.rate == 0 && lastVideo.animation(forKey: "poseFade") != nil)
+    CATransaction.flush()
+    let fading = lastVideo.presentation() ?? lastVideo
+    precondition(fading.opacity >= 0.5)
+    let frame = fading.frame
+    precondition(view.region(at: CGPoint(x: frame.midX, y: frame.midY)) == .body)
+    precondition(view.region(at: CGPoint(x: frame.minX + 2, y: frame.maxY - 2)) == .body)
+    precondition(view.region(at: CGPoint(x: frame.minX - 2, y: frame.midY)) == nil)
+    print("停步淡出视频的中心、边角和画面外命中通过")
     waitForMotion(0.75)
     precondition(lastVideo.superlayer == nil)
     startVideo()

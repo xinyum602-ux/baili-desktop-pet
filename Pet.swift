@@ -92,6 +92,10 @@ final class PetView: NSView {
     private var accents: [CALayer] = []
     private var passthroughMonitor: Any?
     private var localMonitor: Any?
+    static let pointerEvents: NSEvent.EventTypeMask = [
+        .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+        .leftMouseUp, .rightMouseUp, .otherMouseUp
+    ]
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -121,6 +125,8 @@ final class PetView: NSView {
         let current = sprite.presentation() ?? sprite
         let front = outgoing.last { ($0.presentation() ?? $0).opacity >= 0.5 }
         let visible = front?.presentation() ?? front ?? current
+        // 停步时视频仍在最前方，继续沿用步行时的画面范围，避免套用下一张立绘的轮廓。
+        if front is AVPlayerLayer { return visible.frame.contains(point) ? .body : nil }
         let shownPose = (front?.value(forKey: "sourcePose") as? String).flatMap(Pose.init(rawValue:)) ?? pose
         let shownForm = (front?.value(forKey: "sourceForm") as? String).flatMap(Form.init(rawValue:)) ?? form
         guard visible.bounds.width > 0, visible.bounds.height > 0 else { return nil }
@@ -155,10 +161,10 @@ final class PetView: NSView {
         }
         stroke.cancel()
         if localMonitor == nil {
-            passthroughMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
+            passthroughMonitor = NSEvent.addGlobalMonitorForEvents(matching: Self.pointerEvents) { [weak self] _ in
                 MainActor.assumeIsolated { self?.updatePointer() }
             }
-            localMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+            localMonitor = NSEvent.addLocalMonitorForEvents(matching: Self.pointerEvents) { [weak self] event in
                 MainActor.assumeIsolated { self?.updatePointer() }
                 return event
             }
@@ -896,7 +902,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
         guard !suspended else { return }
-        render(at: anchor, on: panel.screen, remember: false)
+        render(at: anchor, remember: false)
     }
 
     private var anchor: CGPoint { CGPoint(x: panel.frame.midX, y: panel.frame.minY) }
@@ -1098,8 +1104,9 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
         cancelMovement()
         let requestedHeight = form.height * CGFloat(percent) / 100
         let center = CGPoint(x: point.x, y: point.y + (requestedHeight.rounded() + 20) / 2)
-        guard let screen = display ?? NSScreen.screens.first(where: { $0.frame.contains(center) })
-                ?? NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? NSScreen.main else { return }
+        let screens = NSScreen.screens
+        guard let screen = display ?? screens.first(where: { $0.frame.contains(center) })
+                ?? screens.first(where: { $0.frame.contains(point) }) ?? NSScreen.main ?? screens.first else { return }
         dismissMessage()
         let area = screen.visibleFrame
         let ratio = view.aspectRatio(for: form)
@@ -1120,7 +1127,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
     }
 
     @objc func resetPosition() {
-        guard let screen = NSScreen.main else { return }
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         let area = screen.visibleFrame
         let width = form.height * CGFloat(percent) / 100 * view.aspectRatio(for: form)
         render(at: CGPoint(x: area.maxX - max(130, width / 2 + 16), y: area.minY + 24),
