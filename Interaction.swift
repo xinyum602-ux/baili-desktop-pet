@@ -70,9 +70,10 @@ struct DragHistory {
         samples.append((point, time))
     }
 
-    func velocity(at time: Double) -> CGPoint {
-        guard let first = samples.first, let last = samples.last, samples.count >= 3,
-              time >= last.time, time - last.time <= 0.075, last.time - first.time >= 0.018 else { return .zero }
+    func velocity(at time: Double, allowShortFlick: Bool = false) -> CGPoint {
+        guard let first = samples.first, let last = samples.last, samples.count >= (allowShortFlick ? 2 : 3),
+              time >= last.time, time - last.time <= 0.075,
+              last.time - first.time >= (allowShortFlick ? 0.009 : 0.018) else { return .zero }
         let dt = last.time - first.time
         let decay = min(1, (0.075 - (time - last.time)) / 0.045)
         return CGPoint(x: (last.point.x - first.point.x) / dt * decay,

@@ -314,6 +314,50 @@ for invalid in [#"{"status":"other"}"#, #"{"status":"working","note":"x"}"#, #"{
 }
 print("联动白名单、鉴权、分包、超限与非法字段拒绝通过")
 
+// 抛接和分时对话。
+for box in [CGRect(x: 0, y: 30, width: 1440, height: 830),
+            CGRect(x: -1470, y: -360, width: 1470, height: 970)] {
+    for radius in [25.0, 32, 46, 64] {
+        let start = StarSample(center: CGPoint(x: box.midX, y: box.midY))
+        for speed in [CGPoint(x: 1200, y: 880), CGPoint(x: -3000, y: -2100), CGPoint.zero] {
+            let toss = StarToss(start: start, velocity: speed, area: box, radius: radius)
+            precondition(toss.duration > 0 && toss.duration < 5)
+            precondition(toss.sample(at: -1).center == start.center && toss.sample(at: 6).center == toss.end.center)
+            precondition(toss.end.squeeze == 0 && abs(toss.end.angle.remainder(dividingBy: 2 * .pi/5)) < 0.0001)
+            precondition(abs(toss.end.center.y - toss.end.reach(.pi, radius: radius) - box.minY) < 0.001)
+            var compressed = false, bounced = false
+            for tick in 0...Int(toss.duration * 180) {
+                let sample = toss.sample(at: Double(tick)/180)
+                let p = sample.center
+                let gap = p.y - sample.reach(.pi, radius: radius) - box.minY
+                precondition(gap >= -0.001 && p.y + sample.reach(0, radius: radius) <= box.maxY + 0.001)
+                precondition(p.x - sample.reach(.pi/2, radius: radius) >= box.minX - 0.001)
+                precondition(p.x + sample.reach(-.pi/2, radius: radius) <= box.maxX + 0.001)
+                if gap < 0.01 && sample.squeeze > 0.08 { compressed = true }
+                if compressed && gap > 4 { bounced = true }
+                precondition(abs(sample.squeeze) <= 0.201)
+                if speed == .zero { precondition(sample.angle == 0 && p.x == start.center.x) }
+            }
+            precondition(compressed && bounced)
+            let chase = StarChase(frame: CGRect(x: box.midX, y: box.midY, width: 132, height: 230),
+                                  toss: toss, area: box)
+            precondition(chase.point(at: 0) == chase.start && chase.delay < toss.duration)
+            precondition(chase.arrival >= toss.duration && abs(chase.point(at: chase.arrival).y - box.minY) < 0.01)
+        }
+        let soft = StarToss(start: StarSample(center: CGPoint(x: box.midX, y: box.minY+radius)),
+                            velocity: .zero, area: box, radius: radius)
+        precondition(soft.duration < 0.6)
+        let right = StarToss(start: start, velocity: CGPoint(x: 550, y: 140), area: box, radius: radius)
+        let left = StarToss(start: start, velocity: CGPoint(x: -550, y: 140), area: box, radius: radius)
+        precondition(left.sample(at: 0.2).angle > 0 && right.sample(at: 0.2).angle < 0)
+        precondition(right.sample(at: 0.003).center.x > start.center.x)
+    }
+}
+var flick = DragHistory()
+flick.add(.zero, at: 1)
+flick.add(CGPoint(x: -25, y: 7), at: 1.025)
+precondition(flick.velocity(at: 1.03) == .zero && flick.velocity(at: 1.03, allowShortFlick: true).x < -990)
+precondition(flick.velocity(at: 1.2, allowShortFlick: true) == .zero)
 var lines = CompanionLines()
 var times = Set<String>()
 lines.touch(at: 0)
@@ -324,7 +368,10 @@ for (i, hour) in [6, 9, 12, 14, 18, 23].enumerated() {
 }
 precondition(times.count == 6 && lines.pick(.pause, hour: 23, now: 1300, luck: 7) != nil)
 precondition(lines.pick(.pause, hour: 23, now: 1500, luck: 7) == nil)
-print("分时问候和冷却通过")
+precondition(lines.pick(.star, hour: 23, now: 1520, luck: 1) != nil)
+precondition(lines.pick(.star, hour: 23, now: 1523, luck: 1) == nil)
+precondition(lines.pick(.star, hour: 23, now: 1526, luck: 1)?.contains("三") == true)
+print("星星四档半径、旋转、受压、回弹、落稳、边界与追逐，六时段冷却、三连抛接通过")
 
 let controller = PetController()
 controller.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
@@ -1120,8 +1167,10 @@ if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
     }
     precondition(moved && blinked && controller.flight == nil && panel.frame.origin == start && view.pose == .idle)
     print("实时飞行计时、空中眨眼及返航通过")
+    // 从菜单进入真实游戏，第一轮实际计时，第二轮直接驱动落点。
     placeCenter()
     view.rest()
+    let savedGameAnchor = defaults.string(forKey: "anchor")
     settings.sync(percent: 100, motion: true)
     for (title, pose) in [("专注编程", Pose.laptop), ("运行测试", .laptop), ("等待确认", .letter),
                           ("报错冒汗", .curious), ("成功撒星", .heart)] {
@@ -1136,6 +1185,80 @@ if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
     controller.interruptWork()
     precondition(view.pose == .idle)
     print("五项离线效果预览与特效图层通过，没有启动联动服务")
+    for round in 0...1 {
+        action("召唤星星")
+        let toy = controller.star!
+        let starWindow = toy.window!
+        starWindow.alphaValue = 0
+        precondition(starWindow.isVisible && view.pose == .curious)
+        let mid = CGPoint(x: toy.bounds.midX, y: toy.bounds.midY)
+        @MainActor func starEvent(_ type: NSEvent.EventType, _ time: Double, dx: Double = 0, dy: Double = 0) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: CGPoint(x: mid.x+dx, y: mid.y+dy),
+                              modifierFlags: [], timestamp: time, windowNumber: starWindow.windowNumber,
+                              context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        }
+        toy.mouseDown(with: starEvent(.leftMouseDown, 10))
+        if round == 1 {
+            let sign: Double = toy.sample.center.x < panel.screen!.visibleFrame.midX ? 1 : -1
+            let oldX = toy.sample.center.x
+            toy.mouseDragged(with: starEvent(.leftMouseDragged, 10.04, dx: sign*31, dy: 16))
+            precondition(abs(toy.sample.center.x - oldX - sign*31) < 0.01)
+        }
+        toy.mouseUp(with: starEvent(.leftMouseUp, 10.055))
+        precondition(toy.playing && !starWindow.ignoresMouseEvents)
+        if round == 0 {
+            waitForMotion(0.09)
+            controller.menuWillOpen(menu)
+            let paused = toy.sample
+            waitForMotion(0.11)
+            precondition(toy.sample.center == paused.center && toy.sample.angle == paused.angle)
+            controller.menuDidClose(menu)
+            let deadline = CACurrentMediaTime() + 7
+            while !toy.held && CACurrentMediaTime() < deadline { waitForMotion(0.02) }
+        } else {
+            guard case .thrown(let toss, let chase) = toy.phase else { fatalError("投掷未启动") }
+            precondition(abs(toss.sample(at: 0.05).center.x - toss.sample(at: 0).center.x) > 25)
+            controller.advanceStar(to: chase.delay + 0.01)
+            precondition(view.pose.airborne)
+            toy.mouseDown(with: starEvent(.leftMouseDown, 12))
+            let caught = toy.sample.center
+            waitForMotion(0.08)
+            precondition(!toy.playing && toy.sample.center == caught && view.pose == .curious)
+            let sign: Double = caught.x < panel.screen!.visibleFrame.midX ? 1 : -1
+            toy.mouseDragged(with: starEvent(.leftMouseDragged, 12.04, dx: sign*24))
+            toy.mouseUp(with: starEvent(.leftMouseUp, 12.05))
+            guard case .thrown(let second, let route) = toy.phase else { fatalError("接住后未再抛出") }
+            precondition((second.sample(at: 0.05).center.x - second.sample(at: 0).center.x)*sign > 20)
+            controller.advanceStar(to: route.arrival + 0.16)
+            precondition(view.pose == .cuddle && starWindow.isVisible && starWindow.ignoresMouseEvents)
+            precondition(toy.sample.center.y > second.end.center.y)
+            controller.advanceStar(to: route.arrival + StarChase.pickup + 0.01)
+        }
+        precondition(toy.held && view.pose == .cuddle && savedGameAnchor == defaults.string(forKey: "anchor"))
+        waitForMotion(0.36)
+        precondition(!starWindow.isVisible)
+        controller.dozeWithStar()
+        if case .dozing = toy.phase {} else { preconditionFailure("未抱星打盹") }
+        controller.pet(region: .body)
+        waitForMotion(NSEvent.doubleClickInterval + 0.08)
+        precondition(toy.playing && starWindow.isVisible)
+        guard case .thrown(let returning, let next) = toy.phase else { fatalError("未回抛") }
+        precondition(next.release > 0 && returning.sample(at: 0).center.y > panel.frame.minY)
+        controller.advanceStar(to: next.release + 0.09)
+        precondition(!starWindow.ignoresMouseEvents && toy.sample.center.y > returning.sample(at: 0).center.y)
+        action("收起星星")
+        precondition(controller.star == nil && !starWindow.isVisible && view.pose == .idle)
+        controller.switchForm()
+    }
+    placeCenter()
+    action("召唤星星")
+    controller.throwStar(velocity: .zero)
+    setPhysics(false)
+    precondition(controller.star == nil && view.pose == .idle)
+    controller.menuNeedsUpdate(menu)
+    precondition(!controller.validateMenuItem(menu.item(withTitle: "召唤星星")!))
+    setPhysics(true)
+    print("双形态星星点击、短甩、菜单暂停、追逐、空中抓取、打盹、回抛、收起与锚点保护通过")
     let serverToggle = NSSwitch()
     @MainActor func setServer(_ enabled: Bool) {
         serverToggle.state = enabled ? .on : .off

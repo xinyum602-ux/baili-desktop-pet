@@ -119,7 +119,7 @@ final class SettingsPanel: NSPanel {
         heading("动作与互动", symbol: "hand.tap")
         toggle(motionSwitch, "启用动画", #selector(PetController.setMotion(_:)), note: motionNote)
         toggle(physicsSwitch, "物理交互", #selector(PetController.setPhysics(_:)),
-               note: NSTextField(labelWithString: "拖动时轻微倾斜，快速松手后滑翔。关闭后松手即停。"))
+               note: NSTextField(labelWithString: "快速松手后滑翔，也可以右键召唤星星玩抛接。"))
         func options(_ control: NSSegmentedControl, _ title: String, _ action: Selector, note: NSTextField) {
             control.segmentDistribution = .fillEqually
             control.setAccessibilityLabel(title)

@@ -27,6 +27,6 @@ contents="$work/$app/Contents"
 plutil -replace CFBundleIdentifier -string local.baili.desktop-pet.tests "$contents/Info.plist"
 swiftc -swift-version 6 -target arm64-apple-macosx13.0 \
     -module-cache-path "${TMPDIR:-/tmp}/baili-swift-cache" \
-    Form.swift Interaction.swift Companion.swift WorkServer.swift FlightPath.swift WalkPath.swift PoseTransition.swift Pet.swift SettingsPanel.swift Tests/main.swift -o "$contents/MacOS/Baili"
+    Form.swift Interaction.swift StarModel.swift StarToy.swift Companion.swift WorkServer.swift FlightPath.swift WalkPath.swift PoseTransition.swift Pet.swift SettingsPanel.swift Tests/main.swift -o "$contents/MacOS/Baili"
 codesign --force --sign - "$work/$app"
 NSUnbufferedIO=YES "$contents/MacOS/Baili"

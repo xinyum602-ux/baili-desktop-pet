@@ -67,6 +67,17 @@ final class PetView: NSView {
         return sprite.frame
     }
 
+    // 坐下时图层会平移和缩放，取当前画面中的手臂位置。
+    var cushionCenter: CGPoint {
+        let current = sprite.presentation() ?? sprite
+        let x = form == .mini ? 0.395 : 0.40
+        let y = form == .mini ? 0.53 : 0.62
+        let offset = CGPoint(x: (x - current.anchorPoint.x) * current.bounds.width,
+                             y: (y - current.anchorPoint.y) * current.bounds.height)
+            .applying(current.affineTransform())
+        return CGPoint(x: current.position.x + offset.x, y: current.position.y + offset.y)
+    }
+
     private func image(_ pose: Pose, for form: Form, closed: Bool = false) -> CGImage? {
         let key = form.rawValue + "-" + pose.rawValue + (closed ? "-closed" : "")
         if let cached = artwork.object(forKey: key as NSString) { return cached }
@@ -642,6 +653,7 @@ final class PetView: NSView {
         history.add(pointer, at: event.timestamp)
         guard dragging || hypot(target.x - origin.x, target.y - origin.y) >= 4 else { return }
         if !dragging {
+            owner?.putAwayStar()
             rotation.previous = nil
             if !pose.sleeping { carry(.lift) }
         }
@@ -684,6 +696,8 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
     private var percent = 100
     private var settings: SettingsPanel?
     private var dialogue = CompanionLines()
+    private(set) var star: StarToy?
+    private var toyWindow: PetPanel?
     private var pendingTap: (pose: Pose, region: Pose.Region)?
     private(set) var glide: GlidePath?
     private(set) var flight: FlightPath?
@@ -691,7 +705,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
     private enum WalkStage { case approach, outbound, turn, inbound, settle }
     private var walkStage = WalkStage.approach
     private var playingWalk: Bool { walk != nil && (walkStage == .outbound || walkStage == .inbound) }
-    private var moving: Bool { walk != nil || flight != nil || glide != nil }
+    private var moving: Bool { walk != nil || flight != nil || glide != nil || star?.playing == true }
     private var movementTimer: Timer?
     private var departure: CFTimeInterval = 0
     private var pausedAt: CFTimeInterval?
@@ -741,7 +755,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
     }
 
     var canStroke: Bool {
-        !moving && !interactionActive && panel.isVisible && !view.pose.sleeping
+        star == nil && !moving && !interactionActive && panel.isVisible && !view.pose.sleeping
     }
 
     func strokeHead() {
@@ -859,7 +873,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
             interruptWork()
             return true
         }
-        guard motion, panel.isVisible, !view.pressed, !moving, !view.pose.sleeping,
+        guard star == nil, motion, panel.isVisible, !view.pressed, !moving, !view.pose.sleeping,
               pausedAt == nil, pendingTap == nil,
               preview || (settings?.isVisible != true && view.pinned == nil && (view.pose == .idle || workStatus != nil))
         else { return false }
@@ -926,8 +940,8 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
 
     func applicationWillTerminate(_ notification: Notification) {
         workServer?.stop()
-        view.suspend()
         cancelMovement()
+        view.suspend()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -1016,6 +1030,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
 
     @discardableResult
     private func startFlight(roaming: Bool = false) -> Bool {
+        putAwayStar()
         guard motion, panel.isVisible, !view.pose.sleeping, !moving,
               let screen = panel.screen,
               let path = FlightPath(frame: panel.frame, area: screen.visibleFrame, roaming: roaming) else { return false }
@@ -1031,6 +1046,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
     }
 
     private func beginWalk(roaming: Bool) -> Bool {
+        putAwayStar()
         guard motion, form == .full, panel.isVisible, !view.pose.sleeping, !moving,
               let area = panel.screen?.visibleFrame,
               let path = WalkPath(frame: panel.frame, area: area, roaming: roaming) else { return false }
@@ -1057,7 +1073,8 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
     @objc private func movementTick(_ timer: Timer) {
         guard pausedAt == nil else { return }
         let elapsed = CACurrentMediaTime() - departure
-        if glide != nil { advanceGlide(to: elapsed) }
+        if star?.playing == true { advanceStar(to: elapsed) }
+        else if glide != nil { advanceGlide(to: elapsed) }
         else if walk != nil { advanceWalk(to: elapsed) }
         else { advanceFlight(to: elapsed) }
     }
@@ -1143,6 +1160,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
     }
 
     private func cancelMovement() {
+        putAwayStar()
         movementTimer?.invalidate()
         movementTimer = nil
         pausedAt = nil
@@ -1155,6 +1173,10 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
     @discardableResult
     func landHere() -> Bool {
         guard moving else { return false }
+        if star != nil {
+            putAwayStar()
+            return true
+        }
         render(at: anchor, on: panel.screen)
         return true
     }
@@ -1226,6 +1248,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
         interruptWork()
         dismissMessage()
         if automaticMovement { render(at: anchor, on: panel.screen, remember: false) }
+        putAwayStar()
         let window = settings ?? SettingsPanel(owner: self)
         settings = window
         window.sync(percent: percent, motion: motion)
@@ -1296,6 +1319,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
 
     @objc func setClickThrough(_ sender: NSSwitch?) {
         dismissMessage()
+        putAwayStar()
         preferences.set(sender?.state == .on, forKey: "clickThrough")
         applyWindowOptions()
         settings?.sync(percent: percent, motion: motion)
@@ -1325,6 +1349,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
 
     @objc func setPhysics(_ sender: NSSwitch) {
         preferences.set(sender.state == .on, forKey: "physicsEnabled")
+        if !physicsEnabled { putAwayStar() }
         if !physicsEnabled && glide != nil { settle() }
     }
 
@@ -1353,6 +1378,8 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
         guard let tap = pendingTap else { return }
         pendingTap = nil
         guard tap.pose == view.pose, panel.isVisible else { return }
+        if star?.held == true { throwStar(velocity: nil); return }
+        putAwayStar()
         if view.pose.sleeping { wake(); return }
         let lines: [String]
         switch tap.region {
@@ -1403,6 +1430,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
     @objc private func choosePose(_ sender: NSMenuItem) {
         interruptWork()
         view.rotation.previous = nil
+        putAwayStar()
         landHere()
         dismissMessage()
         view.pinned = (sender.representedObject as? String).flatMap(Pose.init(rawValue:))
@@ -1415,6 +1443,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
         interruptWork()
         view.rotation.previous = nil
         guard let key = sender.representedObject as? String, let pose = Pose(rawValue: key) else { return }
+        putAwayStar()
         landHere()
         dismissMessage()
         view.show(pose, temporary: !pose.sleeping)
@@ -1515,6 +1544,8 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
             if view.pose.sleeping {
                 item("叫醒白璃", #selector(wake), symbol: "sun.max")
             } else {
+                item(star == nil ? "召唤星星" : "收起星星", #selector(toggleStar), symbol: star == nil ? "star.fill" : "star.slash")
+                menu.items.last?.toolTip = star == nil ? "启用动画和物理交互后，点击或拖动星星，白璃会去捡回来。" : "结束抛接游戏，回到常驻姿势。"
                 submenu("常驻姿势", symbol: "pin", choices: poseMenu())
                 let movement = NSMenu()
                 for mode in MovementMode.allCases {
@@ -1555,6 +1586,9 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(toggleStar) {
+            return star != nil || (motion && physicsEnabled && !preferences.bool(forKey: "clickThrough"))
+        }
         if menuItem.action == #selector(chooseMovementMode(_:)) { return motion }
         if menuItem.action == #selector(startWalk) {
             guard form == .full, motion, !moving, let area = panel.screen?.visibleFrame else { return false }
@@ -1566,7 +1600,7 @@ final class PetController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
     }
 }
 
-// MARK: - 互动彩蛋
+// MARK: - 桌面星星与彩蛋
 extension PetController {
     fileprivate func chat(_ moment: CompanionLines.Moment) {
         guard preferences.bool(forKey: "showBubbles"), preferences.bool(forKey: "easterEggs"),
@@ -1579,6 +1613,134 @@ extension PetController {
 
     fileprivate func beginTouch() {
         dialogue.touch()
+    }
+
+    @objc func toggleStar() {
+        if star != nil { putAwayStar(); return }
+        guard motion, physicsEnabled, panel.isVisible, !preferences.bool(forKey: "clickThrough"),
+              !view.pose.sleeping, let area = panel.screen?.visibleFrame else { return }
+        interruptWork()
+        landHere()
+        dismissMessage()
+        dialogue.touch()
+        let toy = StarToy(owner: self, width: panel.frame.width)
+        let window = PetPanel()
+        window.level = panel.level
+        window.setFrame(toy.bounds, display: false)
+        window.contentView = toy
+        star = toy
+        toyWindow = window
+        let direction: CGFloat = panel.frame.midX < area.midX ? 1 : -1
+        moveStar(to: CGPoint(x: panel.frame.midX + direction * (panel.frame.width / 2 + toy.radius + 18), y: panel.frame.midY))
+        window.orderFrontRegardless()
+        view.show(.curious)
+        say("点一下星星，或者甩给我！", seconds: 3)
+    }
+
+    func putAwayStar() {
+        guard let star else { return }
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(dozeWithStar), object: nil)
+        if star.playing {
+            movementTimer?.invalidate()
+            movementTimer = nil
+        }
+        star.owner = nil
+        toyWindow?.orderOut(nil)
+        toyWindow = nil
+        self.star = nil
+        dismissMessage()
+        view.rest()
+    }
+
+    func moveStar(to center: CGPoint) {
+        guard let star, let area = panel.screen?.visibleFrame else { return }
+        var sample = StarSample(center: center, angle: star.sample.angle)
+        sample.confine(to: area, radius: star.radius)
+        star.display(sample, in: area)
+    }
+
+    // 以两张抱星立绘中抱枕的中心和倾角为交接点，抛出和接住都沿用同一位置。
+    private var cushion: StarSample {
+        StarSample(center: panel.convertPoint(toScreen: view.cushionCenter), angle: form == .mini ? 0.31 : 0.24)
+    }
+
+    func catchStar() {
+        guard star?.playing == true else { return }
+        movementTimer?.invalidate()
+        movementTimer = nil
+        if view.pose.airborne { view.show(.curious) }
+    }
+
+    func throwStar(velocity: CGPoint?) {
+        guard let star, let window = toyWindow, !star.playing, motion, physicsEnabled,
+              let area = panel.screen?.visibleFrame else { return }
+        dismissMessage()
+        dialogue.touch()
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(dozeWithStar), object: nil)
+        let fromArms = star.held
+        let start = fromArms ? cushion : star.sample
+        let direction: CGFloat = start.center.x < area.midX ? 1 : -1
+        let speed = velocity ?? CGPoint(x: direction * .random(in: 490...820), y: .random(in: 500...710))
+        let toss = StarToss(start: start, velocity: speed, area: area, radius: star.radius)
+        let chase = StarChase(frame: panel.frame, toss: toss, area: area, fromArms: fromArms)
+        star.phase = .thrown(toss, chase)
+        window.ignoresMouseEvents = fromArms
+        star.display(toss.sample(at: 0), in: area, opacity: fromArms ? 0 : 1)
+        if fromArms { window.orderFrontRegardless() }
+        if view.pose != .curious { view.show(.curious) }
+        startClock()
+    }
+
+    func advanceStar(to time: Double) {
+        guard let star, case .thrown(let toss, let chase) = star.phase,
+              let window = toyWindow, let area = panel.screen?.visibleFrame else { return }
+        let elapsed = time - chase.release
+        if elapsed < chase.arrival {
+            // 先从怀里的抱枕交接到玩具，原立绘淡出后再起飞。
+            let opacity = chase.release == 0 ? 1 : min(1, max(0, (elapsed + 0.08) / 0.14))
+            window.ignoresMouseEvents = elapsed < 0
+            star.display(toss.sample(at: elapsed), in: area, opacity: opacity)
+            guard elapsed >= chase.delay else { return }
+            if view.pose != chase.heading {
+                view.show(chase.heading)
+                view.sparkle(heart: false, trail: true)
+            }
+            movePanel(to: chase.point(at: elapsed))
+            return
+        }
+
+        if view.pose != .cuddle {
+            movePanel(to: chase.end)
+            window.ignoresMouseEvents = true
+            view.hiddenBelowScreen = 0
+            view.show(.cuddle)
+        }
+        let t = (elapsed - chase.arrival) / StarChase.pickup
+        if t < 1 {
+            let origin = toss.end, target = cushion
+            let travel = min(1, t / 0.65)
+            let f = travel * travel * (3 - 2*travel)
+            let delta = (target.angle - origin.angle).remainder(dividingBy: 2 * .pi)
+            let center = CGPoint(x: origin.center.x + (target.center.x - origin.center.x) * f,
+                                 y: origin.center.y + (target.center.y - origin.center.y) * f + 12 * sin(.pi*f))
+            var sample = StarSample(center: center, angle: origin.angle + delta * f)
+            sample.confine(to: area, radius: star.radius)
+            star.display(sample, in: area, opacity: min(1, (1-t) / 0.42))
+            return
+        }
+        movementTimer?.invalidate()
+        movementTimer = nil
+        star.phase = .held
+        window.orderOut(nil)
+        view.sparkle(heart: false)
+        chat(.star)
+        perform(#selector(dozeWithStar), with: nil, afterDelay: 25)
+    }
+
+    @objc func dozeWithStar() {
+        guard let star, case .held = star.phase else { return }
+        star.phase = .dozing
+        view.effect(.dreaming)
     }
 }
 

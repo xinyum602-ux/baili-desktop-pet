@@ -10,7 +10,7 @@ cp -R 白璃桌宠.app "$bundle"
 plutil -replace CFBundleIdentifier -string local.baili.desktop-pet.profile "$bundle/Contents/Info.plist"
 swiftc -swift-version 6 -O -target arm64-apple-macosx13.0 \
     -module-cache-path "${TMPDIR:-/tmp}/baili-swift-cache" \
-    Form.swift Interaction.swift Companion.swift WorkServer.swift FlightPath.swift WalkPath.swift PoseTransition.swift \
+    Form.swift Interaction.swift StarModel.swift StarToy.swift Companion.swift WorkServer.swift FlightPath.swift WalkPath.swift PoseTransition.swift \
     Pet.swift SettingsPanel.swift Tests/Profile/main.swift -o "$bundle/Contents/MacOS/Baili"
 codesign --force --sign - "$bundle"
 NSUnbufferedIO=YES "$bundle/Contents/MacOS/Baili" "$seconds"

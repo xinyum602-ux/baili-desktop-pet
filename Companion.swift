@@ -2,11 +2,13 @@ import AppKit
 
 /// 借用已有的动作轮换节点，不为气泡添加常驻计时器。
 struct CompanionLines {
-    enum Moment { case pause, success, error, breakTime }
+    enum Moment { case pause, star, success, error, breakTime }
     private var lastAt = -Double.infinity
     private var lastTouch = CACurrentMediaTime()
     private var lastText: String?
     private var greeted: Int?
+    private var throwsInRound = 0
+    private var lastThrow = -Double.infinity
     private var lastError = -Double.infinity
     private var missed = false
 
@@ -45,6 +47,15 @@ struct CompanionLines {
             } else if luck == 0 {
                 options = ["嘘，刚才有一颗流星溜过去了。", "今天的幸运数字，是我的两只角。"]
             } else { return nil }
+        case .star:
+            throwsInRound = now - lastThrow <= 45 ? throwsInRound + 1 : 1
+            lastThrow = now
+            if throwsInRound == 3 {
+                options = ["第三次了，这颗星星该归我啦！", "三连击！再来一局？"]
+            } else {
+                guard now - lastAt > 8 else { return nil }
+                options = ["接住啦！点我再抛一次。", "轮到我啦，点我把星星抛回去。"]
+            }
         case .success: options = ["过啦！送你一场星星雨。", "完成了，击个掌！"]
         case .error:
             let again = now - lastError < 180
@@ -65,7 +76,7 @@ struct CompanionLines {
 /// 所有工作与休息标记都在立绘图层内播放，换姿势时整体卸载。
 @MainActor
 enum CompanionEffect {
-    case keyboard, tests, sweat, stars
+    case keyboard, tests, sweat, stars, dreaming
 
     func add(to sprite: CALayer, eyes: CGPoint, form: Form) {
         let size = sprite.bounds.size
@@ -137,6 +148,11 @@ enum CompanionEffect {
                 let star = mark(i.isMultiple(of: 2) ? "star.fill" : "sparkle", i % 3 == 0 ? .systemPurple : .systemYellow,
                                 0.50 + cos(t) * 0.39, 0.62 + sin(t) * 0.29, 0.66 + CGFloat(i % 3) * 0.22)
                 float(star, by: side * 1.6, delay: Double(i % 6) * 0.12, repeatCount: 1)
+            }
+        case .dreaming:
+            for i in 0..<2 {
+                let zzz = mark("zzz", .systemIndigo, 0.78+Double(i)*0.08, min(0.88,eyes.y+0.05), 0.9)
+                float(zzz, by: side * 1.4, delay: 1.2 * Double(i), repeatCount: .infinity, duration: 2.5)
             }
         }
     }
