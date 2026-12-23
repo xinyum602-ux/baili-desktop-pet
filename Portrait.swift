@@ -246,22 +246,22 @@ extension Form {
             for pose in Pose.allCases {
                 let name = form.rawValue + "-" + pose.rawValue
                 let destination = output.appendingPathComponent(name + ".png")
-                // 审核通过的透明成品已校色。保留原始字节，菜单小图也从同一份成品生成。
+                // 审核稿跳过校色。每次都从原稿生成轮廓，菜单小图和闭眼帧沿用同一套参数。
                 let ready = reviewed.appendingPathComponent(name + ".png")
                 let useReviewed = FileManager.default.fileExists(atPath: ready.path)
-                let image: CGImage
+                let base: CGImage
                 let strength: Double
                 if useReviewed {
-                    image = try readImage(name, in: reviewed)
+                    base = try readImage(name, in: reviewed)
                     strength = 0
-                    try FileManager.default.copyItem(at: ready, to: destination)
                 } else {
                     let source = try sprites[pose] ?? readImage(name, in: input)
                     let original = pose == .idle || pose == .blink
                     strength = original ? 0 : try tone.strength(for: source)
-                    image = original ? source : try tone.render(source, strength: strength)
-                    try write(image, to: destination)
+                    base = original ? source : try tone.render(source, strength: strength)
                 }
+                let image = try form.outlined(base)
+                try write(image, to: destination)
                 if pose.sleeping || Pose.selectable.contains(pose) {
                     try write(thumbnail(image), to: icons.appendingPathComponent(name + ".png"))
                 }
@@ -272,12 +272,8 @@ extension Form {
                         throw CocoaError(.fileReadCorruptFile)
                     }
                     let target = output.appendingPathComponent(closed + ".png")
-                    if useReviewed {
-                        try FileManager.default.copyItem(at: reviewed.appendingPathComponent(closed + ".png"), to: target)
-                    } else {
-                        // 与睁眼帧共用系数，防止眨眼时衣服跟着闪动。
-                        try write(tone.render(frame, strength: strength), to: target)
-                    }
+                    let corrected = useReviewed ? frame : try tone.render(frame, strength: strength)
+                    try write(form.outlined(corrected), to: target)
                 }
                 print(name, image.width, image.height)
             }

@@ -12,7 +12,7 @@ swiftc -swift-version 6 -O -target arm64-apple-macosx13.0 \
     -module-cache-path "${TMPDIR:-/tmp}/baili-swift-cache" \
     Form.swift Interaction.swift StarModel.swift StarToy.swift Companion.swift WorkServer.swift FlightPath.swift WalkPath.swift PoseTransition.swift Pet.swift SettingsPanel.swift main.swift -o "$contents/MacOS/Baili"
 swiftc -swift-version 6 -O -module-cache-path "${TMPDIR:-/tmp}/baili-swift-cache" \
-    Form.swift Portrait.swift -o "$work/prepare"
+    Form.swift PortraitOutline.swift Portrait.swift -o "$work/prepare"
 "$work/prepare" "$contents/Resources"
 cp Info.plist "$contents/"
 cp -X Assets/halo.png "$contents/Resources/"

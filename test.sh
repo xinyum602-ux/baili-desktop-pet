@@ -15,9 +15,9 @@ runner="$work/$app/Contents/Resources/Tools/run-task.sh"
 [[ "$(HOME="$work/home" bash "$runner" /usr/bin/printf '%s' 'Lunelle 2.4')" == 'Lunelle 2.4' ]]
 if HOME="$work/home" bash "$runner" /bin/bash -c 'exit 17'; then exit 1; else [[ $? == 17 ]]; fi
 cmp Assets/full-walk.mov "$work/$app/Contents/Resources/full-walk.mov"
-for image in Assets/Reviewed/*.png; do
-    cmp "$image" "$work/$app/Contents/Resources/${image##*/}"
-done
+swiftc -swift-version 6 -O -module-cache-path "${TMPDIR:-/tmp}/baili-swift-cache" \
+    Form.swift PortraitOutline.swift Tests/Outline.swift -o "$work/check-outlines"
+"$work/check-outlines" "$work/$app/Contents/Resources"
 for resource in Tools/notify.sh Tools/run-task.sh Tools/*.example.json; do
     cmp "$resource" "$work/$app/Contents/Resources/$resource"
 done
